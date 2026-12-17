@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>macOS Recovery (Web Edition)</title>
+<style>
+:root{
+  --bg1:#1d1d1d; --bg2:#141414; --win:#2a2a2a; --win2:#323232; --line:#3c3c3c;
+  --text:#f2f2f4; --dim:#9a9ea8; --accent:#0a84ff; --bar:#e8e8ea;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","Segoe UI",Roboto,Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#000;color:var(--text);font:13px var(--font);user-select:none;-webkit-user-select:none}
+.screen{position:fixed;inset:0;display:none}
+.screen.on{display:block}
+
+/* BOOT: black screen, no logo, white progress bar at the bottom */
+#boot{background:#000}
+#boot .track{position:absolute;left:50%;bottom:12vh;width:min(220px,50vw);height:4px;border-radius:2px;background:#3a3a3a;transform:translateX(-50%);overflow:hidden}
+#boot .fill{height:100%;width:0;background:#fff;border-radius:2px}
+
+/* SHUT DOWN */
+#off{background:#000;cursor:pointer}
+#off span{position:absolute;bottom:6vh;width:100%;text-align:center;color:#444;font-size:12px}
+
+/* DESKTOP */
+#desk{background:radial-gradient(ellipse at 50% 50%,var(--bg1),var(--bg2) 80%)}
+#menubar{position:absolute;top:0;left:0;right:0;height:26px;display:flex;align-items:center;padding:0 8px;background:rgba(0,0,0,.35);z-index:50;font-size:13px}
+#menubar .m{position:relative;height:26px;display:flex;align-items:center;padding:0 9px;border-radius:4px;cursor:default}
+#menubar .m.open,#menubar .m:hover{background:rgba(255,255,255,.14)}
+#menubar .m.b{font-weight:700}
+#menubar .sp{flex:1}
+#menubar .clock{padding:0 8px;color:var(--text)}
+.apple{height:15px;width:auto;display:block}
+.drop{position:absolute;top:26px;left:0;min-width:230px;padding:5px;background:rgba(44,46,52,.96);backdrop-filter:blur(24px);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.5);display:none;font-weight:400}
+.m.open .drop{display:block}
+.drop div{display:flex;justify-content:space-between;gap:24px;padding:4px 10px;border-radius:4px;white-space:nowrap}
+.drop div:hover:not(.dis):not(.sep){background:var(--accent)}
+.drop .dis{color:#6c707a}
+.drop .sep{height:1px;padding:0;margin:5px 0;background:var(--line)}
+.drop kbd{font:inherit;color:var(--dim)}
+
+/* Missing image fallback */
+.noimg{display:flex;align-items:center;justify-content:center;text-align:center;font-size:9px;line-height:1.15;color:#c8cad0;background:#1d1f24;border:1px dashed #666a74;border-radius:10px;padding:3px}
+.apple.noimg{height:16px;width:auto;padding:0 5px;font-size:8px;border-radius:3px;white-space:nowrap}
+
+/* WINDOWS */
+.win{position:absolute;background:var(--win);border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 70px rgba(0,0,0,.55);overflow:hidden;display:flex;flex-direction:column}
+.win.min{display:none}
+.title{height:38px;flex:none;display:flex;align-items:center;justify-content:center;position:relative;background:var(--win2);border-bottom:1px solid #1d1e22;font-weight:600;cursor:default}
+.lights{position:absolute;left:12px;display:flex;gap:8px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#55585f}
+.win.focus .lights i:nth-child(1){background:#ff5f57}
+.win.focus .lights i:nth-child(2){background:#febc2e}
+.win.focus .lights i:nth-child(3){background:#28c840}
+.lights i{cursor:pointer}
+
+/* Language */
+#lang{background:radial-gradient(ellipse at 50% 48%,#242424,#161616 70%)}
+.lcol{position:absolute;left:50%;top:50%;transform:translate(-50%,-54%);width:min(620px,92vw)}
+.lwin{height:min(464px,80vh);background:#333;border:1px solid #454545;border-radius:10px;box-shadow:0 0 0 6px #1b1b1b,0 20px 60px rgba(0,0,0,.6);overflow:hidden;display:flex;flex-direction:column}
+.lbody{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;padding-top:56px}
+.globe{width:55px;height:55px;flex:none}
+.lbody h1{font-size:20px;font-weight:700;color:#e8e8e8;margin:28px 0 18px;flex:none}
+#langList{width:192px;flex:1;min-height:0;margin-bottom:26px;overflow:auto;background:#1e1e1e;text-align:center;scrollbar-width:thin;scrollbar-color:#666 transparent}
+#langList div{height:18.5px;line-height:18.5px;font-size:11px;color:#e5e5e5}
+#langList div.sel{background:#2b5bd5;color:#fff}
+.lfoot{height:44px;flex:none;border-top:1px solid #454545;background:#2f2f2f;display:flex;align-items:center;justify-content:flex-end;padding-right:12px}
+.go{width:44px;height:28px;border-radius:6px;border:0;background:#3a3a3a;color:#c4c4c4;font-size:18px;line-height:1;cursor:pointer;outline:2px solid #2b3cff;outline-offset:2px}
+.sla{margin-top:22px;text-align:center;color:#a8a8a8;font:600 11px/1.4 var(--font);padding:0 8px}
+
+/* Utilities window */
+#utils{width:min(470px,94vw);left:50%;top:15.2vh;transform:translateX(-50%);background:#2a2a2a;border-radius:10px;box-shadow:0 0 0 1px #111,0 24px 70px rgba(0,0,0,.55)}
+.items{padding:19px 19px 4px;display:flex;flex-direction:column}
+.item{display:flex;align-items:center;gap:23px;padding:0 20px;height:90px;border-radius:5px}
+.item:hover{background:#333}
+.item.sel{background:#3d3d3d}
+.item.dis{opacity:.45}
+.item.dis:hover{background:none}
+.item .ic{width:51px;height:51px;flex:none;object-fit:contain}
+.item .ic.noimg{font-size:8px}
+.item b{display:block;font-size:13px;font-weight:400;color:#f2f2f2}
+.item small{display:block;color:#9b9b9b;margin-top:2px;font-size:11px}
+.foot{display:flex;justify-content:flex-end;padding:10px 19px 20px}
+.btn{font:inherit;padding:5px 16px;border-radius:6px;border:1px solid #5a5d66;background:#4b4e56;color:var(--text);cursor:pointer}
+.btn.p{background:var(--accent);border-color:var(--accent)}
+.btn:disabled{opacity:.4;cursor:default}
+#cont{background:#666;border-color:#666;padding:3px 14px;border-radius:5px;font-size:13px}
+#cont:disabled{background:#3a3a3a;border-color:#3a3a3a;color:#888;opacity:1}
+
+/* Dialogs */
+.dlg{width:min(400px,92vw);left:50%;top:50%;transform:translate(-50%,-50%);text-align:center}
+.dlg .body{padding:22px 24px 8px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.dlg .ic{width:64px;height:64px;object-fit:contain}
+.dlg h3{font-size:15px}
+.dlg p{color:var(--dim);line-height:1.4}
+.stack{display:flex;flex-direction:column;gap:8px;padding:12px 24px 22px}
+.stack .btn{width:100%;padding:7px}
+
+/* Install flow */
+#inst{background:radial-gradient(ellipse at 50% 45%,#1f1f1f,#121212 80%);text-align:center}
+.istage{position:absolute;left:50%;top:50%;transform:translate(-50%,-54%);width:min(560px,92vw);display:flex;flex-direction:column;align-items:center;gap:18px}
+.istage h2{font-size:18px;font-weight:500;color:#eee}
+.istage p{color:#b4b4b4;font-size:13px;line-height:1.5;max-width:470px}
+.vimg{width:min(240px,48vw);height:min(240px,48vw);object-fit:contain;animation:grow .6s cubic-bezier(.2,.8,.2,1)}
+.vimg.sm{width:110px;height:110px;animation:none}
+.vimg.noimg{font-size:14px}
+.dk{width:72px;height:72px;object-fit:contain}.dk.noimg{font-size:9px}
+@keyframes grow{from{transform:scale(.25);opacity:.3}to{transform:none;opacity:1}}
+.ibtns{position:fixed;right:32px;bottom:28px;display:flex;gap:10px}
+.lbl{display:flex;flex-direction:column;gap:6px;color:#bbb;font-size:12px;align-items:flex-start;width:300px}
+.field{width:100%;padding:7px 10px;border-radius:6px;border:1px solid #555;background:#1e1e1e;color:#fff;font:14px var(--font);user-select:text;-webkit-user-select:text}
+.pbar{width:340px;height:6px;border-radius:3px;background:#3a3a3a;overflow:hidden}
+.pbar i{display:block;height:100%;width:0;background:#e8e8e8}
+.check{width:64px;height:64px;border-radius:50%;background:#28c840;color:#fff;font-size:34px;line-height:64px}
+.steps{text-align:left;color:#ccc;font-size:13px;line-height:1.6;padding-left:20px;max-width:470px}
+.steps code,.istage code{background:#1e1e1e;border-radius:4px;padding:1px 6px;font:12px ui-monospace,Menlo,Consolas,monospace;color:#fff;user-select:text;-webkit-user-select:text}
+.sheet{position:absolute;top:0;left:50%;transform:translate(-50%,-110%);width:min(520px,92vw);background:#2e2e2e;border:1px solid #444;border-top:0;border-radius:0 0 12px 12px;box-shadow:0 20px 50px rgba(0,0,0,.6);padding:20px 22px 16px;transition:transform .45s cubic-bezier(.2,.8,.2,1);z-index:5;text-align:left}
+.sheet.on{transform:translate(-50%,0)}
+.sheet h3{font-size:15px;font-weight:600}
+.lic{height:150px;overflow:auto;background:#1e1e1e;border-radius:6px;padding:10px;font-size:11px;color:#bbb;line-height:1.5;margin:12px 0}
+.sheet .row{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:99}
+:focus-visible{outline:2px solid #6fb3ff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="screen on" id="boot"><div class="track"><div class="fill" id="fill"></div></div></div>
+<div class="screen" id="off"><span>Click anywhere to power on</span></div>
+
+<div class="screen" id="lang">
+  <div class="lcol">
+    <div class="lwin">
+      <div class="lbody">
+        <svg class="globe" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#2f7bff"/><g stroke="#333" stroke-width="3" fill="none"><ellipse cx="32" cy="32" rx="12" ry="30"/><path d="M2 32h60M7 18h50M7 46h50"/></g></svg>
+        <h1>Language</h1>
+        <div id="langList"></div>
+      </div>
+      <div class="lfoot"><button class="go" id="langGo" aria-label="Continue">&rarr;</button></div>
+    </div>
+    <p class="sla">By using this software, you agree to the terms of the software license agreement for the software. You can view the terms of the software license agreement at https://www.apple.com/legal/sla/</p>
+  </div>
+</div>
+
+<div class="screen" id="desk">
+  <div id="menubar"></div>
+  <div class="win focus" id="utils">
+    <div class="items" id="items"></div>
+    <div class="foot"><button class="btn" id="cont" disabled>Continue</button></div>
+  </div>
+  <div id="dlgHost"></div>
+</div>
+<div class="screen" id="inst">
+  <div class="istage" id="istage"></div>
+  <div class="ibtns" id="ibtns"></div>
+  <div class="sheet" id="sheet"></div>
+</div>
+<div id="flash"></div>
+
+<script>
+"use strict";
+const IMG = "Assets/System Images/";
+const $ = s => document.querySelector(s);
+const show = id => { document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === id)); };
+
+/* Image loader: tries .png, then .jpg, then shows "No image found" */
+function img(name, cls){
+  const el = document.createElement("img");
+  el.className = cls; el.alt = name; el.draggable = false;
+  let tried = 0; const exts = ["png","jpg"];
+  const fail = () => {
+    if (++tried < exts.length){ el.src = encodeURI(IMG + name + "." + exts[tried]); return; }
+    const n = document.createElement("div");
+    n.className = cls + " noimg"; n.textContent = "No image found";
+    el.replaceWith(n);
+  };
+  el.onerror = fail; el.src = encodeURI(IMG + name + "." + exts[0]);
+  return el;
+}
+const store = {
+  get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+};
+
+/* ---------- BOOT ---------- */
+let bootTimer;
+function boot(){
+  show("boot"); const f = $("#fill"); clearInterval(bootTimer);
+  let p = 0; f.style.width = "0";
+  bootTimer = setInterval(() => {
+    p += p < 70 ? 2.2 : p < 90 ? 0.9 : 0.5;
+    f.style.width = Math.min(p,100) + "%";
+    if (p >= 100){ clearInterval(bootTimer); setTimeout(() => { show("lang"); const r = $("#langList .sel"); if (r) r.scrollIntoView({block:"center"}); }, 450); }
+  }, 60);
+}
+
+/* ---------- LANGUAGE ---------- */
+const LANGS = ["English","Español (Latinoamérica)","Español","English (UK)","English (Australia)","English (India)","简体中文","繁體中文","繁體中文（香港）","日本語","Français","Français (Canada)","Deutsch","Italiano","Nederlands","Português (Brasil)","Português (Portugal)","Русский","한국어","العربية","Türkçe","Polski","Svenska","Dansk","Norsk Bokmål","Suomi","हिन्दी","עברית","ไทย","Українська","Čeština","Magyar","Ελληνικά","Română"];
+/* Translations: add a block per language code; missing keys fall back to English */
+const T = {
+ en:{title:"Language", sla:"By using this software, you agree to the terms of the software license agreement for the software. You can view the terms of the software license agreement at https://www.apple.com/legal/sla/",
+  restore:"Restore from Time Machine", restoreSub:"If you have backup of your system that you want to restore.",
+  install:"Install macOS Ventura", installSub:"Install a new copy of macOS Ventura onto your Mac.",
+  safari:"Safari", safariSub:"Browse Apple Support to get help with your Mac.",
+  disk:"Disk Utility", diskSub:"Repair or erase a disk using Disk Utility.", cont:"Continue",
+  tipRestore:"Unavailable in the Web Edition.", tipInstall:"Coming soon.", ok:"OK", done:"Done",
+  chromeH:"Use Google Chrome", chromeT:"Safari isn't available in the Web Edition. Please use Google Chrome instead.",
+  saveH:"Local data saving", saveT:"Do you want to turn off automatic saving of local data, or save it manually? Currently: <b>%s</b>.",
+  auto:"automatic", manual:"manual", offw:"off", saveOff:"Turn Off Automatic Save", saveMan:"Save Manually", cancel:"Cancel",
+  offDone:"Automatic save is off.", manDone:"Local data saved manually.",
+  aboutMac:"About This Mac", aboutMacT:"Web Edition, Recovery. Running in your browser.",
+  aboutRec:"About macOS Recovery", aboutRecT:"Version 1.0 (Web Edition).",
+  startup:"Startup Disk…", restart:"Restart…", shutdown:"Shut Down…",
+  mRecovery:"Recovery", hide:"Hide macOS Recovery", showRec:"Show macOS Recovery", quit:"Quit macOS Recovery",
+  mFile:"File", close:"Close Window", shot:"Take Screenshot",
+  mEdit:"Edit", undo:"Undo", redo:"Redo", cut:"Cut", copy:"Copy", paste:"Paste", selAll:"Select All",
+  mUtil:"Utilities", secUtil:"Startup Security Utility", share:"Share Disk…",
+  mWin:"Window", min:"Minimize", zoom:"Zoom", front:"Bring All to Front", power:"Click anywhere to power on",
+  instIntro:"To set up the installation of macOS Ventura, click Continue.", back:"Go Back",
+  licT:"Software License Agreement", licBody:"This is an unofficial Web Edition of macOS Recovery. It is not affiliated with or endorsed by Apple Inc.<br><br>All of your data stays in the disk file on your computer. Nothing is uploaded anywhere.<br><br>Keep a copy of your disk file in a safe place. If you lose it, your data is lost.",
+  disagree:"Disagree", agree:"Agree", disH:"You must agree to the software license agreement to install macOS.", readLic:"Read License",
+  diskH:"Select the disk where you want to install macOS", diskLabel:"Volume name", diskFile:"Disk file: %s", instBtn:"Install",
+  instH:"Installing macOS Ventura", remain:"About %s minutes remaining", lessMin:"Less than a minute remaining", prep:"Preparing…",
+  doneH:"Installation Complete", doneT:"macOS Ventura was installed on %s. Follow these steps to start it:",
+  step1:"Move %s into the root project folder, next to macOS.html.", step2:"Make sure the filename matches diskFileName in DISK_CONFIG inside macOS.html.",
+  step3:"Close recovery.html.", step4:"Open macOS.html.", dlAgain:"Download Again"},
+ es:{title:"Idioma", sla:"Al usar este software, aceptas los términos del acuerdo de licencia de software para el software. Puedes consultar los términos del acuerdo de licencia de software en https://www.apple.com/legal/sla/",
+  restore:"Restaurar desde Time Machine", restoreSub:"Si tienes una copia de seguridad del sistema que quieres restaurar.",
+  install:"Instalar macOS Ventura", installSub:"Instala una copia nueva de macOS Ventura en tu Mac.",
+  safari:"Safari", safariSub:"Consulta el soporte técnico de Apple para obtener ayuda con tu Mac.",
+  disk:"Utilidad de Discos", diskSub:"Repara o borra un disco con la Utilidad de Discos.", cont:"Continuar",
+  tipRestore:"No disponible en la edición web.", tipInstall:"Próximamente.", ok:"Aceptar", done:"Listo",
+  chromeH:"Usa Google Chrome", chromeT:"Safari no está disponible en la edición web. Usa Google Chrome en su lugar.",
+  saveH:"Guardado de datos locales", saveT:"¿Quieres desactivar el guardado automático de datos locales o guardarlos manualmente? Actualmente: <b>%s</b>.",
+  auto:"automático", manual:"manual", offw:"desactivado", saveOff:"Desactivar guardado automático", saveMan:"Guardar manualmente", cancel:"Cancelar",
+  offDone:"El guardado automático está desactivado.", manDone:"Los datos locales se guardaron manualmente.",
+  aboutMac:"Acerca de este Mac", aboutMacT:"Edición web, Recuperación. Se ejecuta en tu navegador.",
+  aboutRec:"Acerca de Recuperación de macOS", aboutRecT:"Versión 1.0 (edición web).",
+  startup:"Disco de arranque…", restart:"Reiniciar…", shutdown:"Apagar…",
+  mRecovery:"Recuperación", hide:"Ocultar Recuperación de macOS", showRec:"Mostrar Recuperación de macOS", quit:"Salir de Recuperación de macOS",
+  mFile:"Archivo", close:"Cerrar ventana", shot:"Capturar pantalla",
+  mEdit:"Edición", undo:"Deshacer", redo:"Rehacer", cut:"Cortar", copy:"Copiar", paste:"Pegar", selAll:"Seleccionar todo",
+  mUtil:"Utilidades", secUtil:"Utilidad de seguridad de arranque", share:"Compartir disco…",
+  mWin:"Ventana", min:"Minimizar", zoom:"Zoom", front:"Traer todo al frente", power:"Haz clic en cualquier lugar para encender",
+  instIntro:"Para configurar la instalación de macOS Ventura, haz clic en Continuar.", back:"Atrás",
+  licT:"Contrato de licencia de software", licBody:"Esta es una edición web no oficial de Recuperación de macOS. No está afiliada a Apple Inc. ni cuenta con su respaldo.<br><br>Todos tus datos permanecen en el archivo de disco de tu equipo. No se sube nada a ningún sitio.<br><br>Guarda una copia del archivo de disco en un lugar seguro. Si lo pierdes, perderás tus datos.",
+  disagree:"No acepto", agree:"Acepto", disH:"Debes aceptar el contrato de licencia de software para instalar macOS.", readLic:"Leer licencia",
+  diskH:"Selecciona el disco donde quieres instalar macOS", diskLabel:"Nombre del volumen", diskFile:"Archivo de disco: %s", instBtn:"Instalar",
+  instH:"Instalando macOS Ventura", remain:"Quedan aproximadamente %s minutos", lessMin:"Queda menos de un minuto", prep:"Preparando…",
+  doneH:"Instalación completada", doneT:"macOS Ventura se instaló en %s. Sigue estos pasos para iniciarlo:",
+  step1:"Mueve %s a la carpeta raíz del proyecto, junto a macOS.html.", step2:"Comprueba que el nombre del archivo coincide con diskFileName en DISK_CONFIG dentro de macOS.html.",
+  step3:"Cierra recovery.html.", step4:"Abre macOS.html.", dlAgain:"Descargar de nuevo"}
+};
+const CODE = {"English":"en","Español (Latinoamérica)":"es-419","Español":"es","English (UK)":"en-GB","English (Australia)":"en-AU","English (India)":"en-IN","简体中文":"zh-Hans","繁體中文":"zh-Hant","繁體中文（香港）":"zh-HK","日本語":"ja","Français":"fr","Français (Canada)":"fr-CA","Deutsch":"de","Italiano":"it","Nederlands":"nl","Português (Brasil)":"pt-BR","Português (Portugal)":"pt-PT","Русский":"ru","한국어":"ko","العربية":"ar","Türkçe":"tr","Polski":"pl","Svenska":"sv","Dansk":"da","Norsk Bokmål":"nb","Suomi":"fi","हिन्दी":"hi","עברית":"he","ไทย":"th","Українська":"uk","Čeština":"cs","Magyar":"hu","Ελληνικά":"el","Română":"ro"};
+/* NVRAM: restore strings cached by an earlier boot (lets later dictionaries load instantly) */
+try { const c = JSON.parse(localStorage.getItem("macos_nvram_strings")); if (c && c.code && c.strings && !T[c.code]) T[c.code] = c.strings; } catch(e){}
+let L = "en", LOC = "en", DIR = "ltr", lang = "English";
+const t = k => (T[L] && T[L][k] !== undefined) ? T[L][k] : T.en[k];
+function setLang(name){
+  lang = name; LOC = CODE[name] || "en"; L = LOC.split("-")[0]; DIR = ["ar","he"].includes(L) ? "rtl" : "ltr";
+  document.documentElement.lang = LOC; document.documentElement.dir = T[L] ? DIR : "ltr";
+  $("#lang h1").textContent = t("title"); $(".sla").textContent = t("sla");
+  $("#off span").textContent = t("power"); $("#cont").textContent = t("cont");
+  renderItems(); buildMenu(); cacheNVRAM();
+}
+function cacheNVRAM(){
+  const strings = Object.assign({}, T.en, T[L] || {});
+  try {
+    localStorage.setItem("macos_nvram_lang", JSON.stringify({code:LOC, dir:DIR, name:lang}));
+    localStorage.setItem("macos_nvram_strings", JSON.stringify({code:L, locale:LOC, dir:DIR, strings}));
+  } catch(e){}
+  try {
+    if (window.caches) caches.open("macos-nvram").then(c => c.put("nvram/strings.json", new Response(JSON.stringify({code:L, locale:LOC, dir:DIR, strings}), {headers:{"Content-Type":"application/json"}}))).catch(() => {});
+  } catch(e){}
+}
+const rows = [];
+LANGS.forEach(l => {
+  const d = document.createElement("div"); d.textContent = l;
+  d.onclick = () => { rows.forEach(x => x.classList.remove("sel")); d.classList.add("sel"); setLang(l); };
+  $("#langList").appendChild(d); rows.push(d);
+});
+$("#langGo").onclick = () => { show("desk"); };
+document.addEventListener("keydown", e => { if (e.key === "Enter" && $("#lang").classList.contains("on") && lang) show("desk"); });
+
+/* ---------- UTILITIES LIST ---------- */
+const ITEMS = [
+  {id:"restore", img:"restore", n:"restore", s:"restoreSub", dis:true, tip:"tipRestore"},
+  {id:"install", img:"ventura", n:"install", s:"installSub"},
+  {id:"safari",  img:"safari",  n:"safari",  s:"safariSub"},
+  {id:"disk",    img:"diskutility", n:"disk", s:"diskSub"}
+];
+let current = null;
+function renderItems(){
+  const box = $("#items"); box.innerHTML = "";
+  ITEMS.forEach(it => {
+    const d = document.createElement("div");
+    d.className = "item" + (it.dis ? " dis" : "") + (it.id === current ? " sel" : "");
+    if (it.tip) d.title = t(it.tip);
+    d.appendChild(img(it.img,"ic"));
+    const w = document.createElement("div"), b = document.createElement("b"), sm = document.createElement("small");
+    b.textContent = t(it.n); sm.textContent = t(it.s); w.append(b, sm); d.appendChild(w);
+    if (!it.dis) d.onclick = () => { current = it.id; box.querySelectorAll(".item").forEach(x => x.classList.remove("sel")); d.classList.add("sel"); $("#cont").disabled = false; };
+    d.ondblclick = () => { if (!it.dis) $("#cont").click(); };
+    box.appendChild(d);
+  });
+  $("#cont").disabled = !current;
+}
+$("#cont").onclick = () => { if (current === "safari") openSafari(); if (current === "disk") openDisk(); if (current === "install") openInstall(); };
+
+/* ---------- DIALOGS ---------- */
+let z = 10;
+function dialog({title, icon, heading, text, buttons}){
+  const w = document.createElement("div");
+  w.className = "win dlg focus"; w.style.zIndex = ++z;
+  const close = () => w.remove();
+  w.innerHTML = `<div class="title"><div class="lights"><i data-x></i><i></i><i></i></div>${title}</div><div class="body"></div><div class="stack"></div>`;
+  const body = w.querySelector(".body");
+  if (icon) body.appendChild(img(icon,"ic"));
+  body.insertAdjacentHTML("beforeend", `<h3>${heading}</h3><p>${text}</p>`);
+  buttons.forEach(b => {
+    const bt = document.createElement("button"); bt.className = "btn" + (b.primary ? " p" : ""); bt.textContent = b.label;
+    bt.onclick = () => { close(); if (b.fn) b.fn(); };
+    w.querySelector(".stack").appendChild(bt);
+  });
+  w.querySelector("[data-x]").onclick = close;
+  $("#dlgHost").appendChild(w); makeDrag(w);
+  return w;
+}
+function openSafari(){
+  dialog({title:t("safari"), icon:"safari", heading:t("chromeH"), text:t("chromeT"), buttons:[{label:t("ok"), primary:true}]});
+}
+function openDisk(){
+  const m = store.get("autosave") || "automatic";
+  dialog({title:t("disk"), icon:"diskutility", heading:t("saveH"),
+    text:t("saveT").replace("%s", m === "automatic" ? t("auto") : m === "off" ? t("offw") : t("manual")),
+    buttons:[
+      {label:t("saveOff"), primary:true, fn:() => { store.set("autosave","off"); toast(t("offDone")); }},
+      {label:t("saveMan"), fn:() => { store.set("autosave","manual"); toast(t("manDone")); }},
+      {label:t("cancel")}
+    ]});
+}
+function toast(m){ dialog({title:t("disk"), heading:t("done"), text:m, buttons:[{label:t("ok"), primary:true}]}); }
+
+/* Draggable windows */
+function makeDrag(w){
+  const t = w.querySelector(".title"); let sx, sy, ox, oy, on = false;
+  t.addEventListener("pointerdown", e => {
+    if (e.target.closest(".lights")) return;
+    const r = w.getBoundingClientRect(); w.style.transform = "none"; w.style.left = r.left + "px"; w.style.top = r.top + "px";
+    sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top; on = true; t.setPointerCapture(e.pointerId); w.style.zIndex = ++z;
+  });
+  t.addEventListener("pointermove", e => { if (on){ w.style.left = ox + e.clientX - sx + "px"; w.style.top = Math.max(26, oy + e.clientY - sy) + "px"; } });
+  t.addEventListener("pointerup", () => on = false);
+}
+
+/* ---------- INSTALL ---------- */
+let diskName = "MacintoshHD", diskJSON = "", diskURL = "", instTimer;
+const esc = v => v.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (k, v) => t(k).replace("%s", v);
+const diskFile = () => diskName.replace(/\s+/g, "") + ".json";
+const clean = v => v.replace(/[\\/:*?"<>|]+/g, "").trim() || "MacintoshHD";
+function openInstall(){ closeAll(); show("inst"); step("intro"); }
+function resetInstall(){ clearInterval(instTimer); $("#sheet").classList.remove("on"); }
+function sheet(mode){
+  const s = $("#sheet");
+  s.innerHTML = mode === "no"
+    ? `<h3>${t("disH")}</h3><div class="row"><button class="btn" id="sRead">${t("readLic")}</button><button class="btn p" id="sAgree">${t("agree")}</button></div>`
+    : `<h3>${t("licT")}</h3><div class="lic">${t("licBody")}</div><div class="row"><button class="btn" id="sNo">${t("disagree")}</button><button class="btn p" id="sAgree">${t("agree")}</button></div>`;
+  s.classList.add("on");
+  $("#sAgree").onclick = () => { s.classList.remove("on"); step("disk"); };
+  if ($("#sNo")) $("#sNo").onclick = () => sheet("no");
+  if ($("#sRead")) $("#sRead").onclick = () => sheet();
+}
+function step(n){
+  const st = $("#istage"), bt = $("#ibtns"); st.innerHTML = ""; bt.innerHTML = ""; clearInterval(instTimer);
+  const add = (label, fn, p) => { const b = document.createElement("button"); b.className = "btn" + (p ? " p" : ""); b.textContent = label; b.onclick = fn; bt.appendChild(b); };
+  if (n === "intro"){
+    st.appendChild(img("ventura","vimg"));
+    st.insertAdjacentHTML("beforeend", `<p>${t("instIntro")}</p>`);
+    add(t("back"), () => { resetInstall(); show("desk"); });
+    add(t("cont"), () => sheet(), true);
+  }
+  if (n === "disk"){
+    st.appendChild(img("macintoshhd","dk"));
+    st.insertAdjacentHTML("beforeend", `<h2>${t("diskH")}</h2><label class="lbl">${t("diskLabel")}<input class="field" id="dname" maxlength="40" spellcheck="false"></label><p id="dfile"></p>`);
+    const inp = $("#dname"); inp.value = diskName;
+    const upd = () => { diskName = clean(inp.value); $("#dfile").textContent = fmt("diskFile", diskFile()); };
+    inp.oninput = upd; upd();
+    add(t("back"), () => step("intro"));
+    add(t("instBtn"), () => { upd(); step("prog"); }, true);
+  }
+  if (n === "prog"){
+    st.appendChild(img("ventura","vimg sm"));
+    st.insertAdjacentHTML("beforeend", `<h2>${t("instH")}</h2><div class="pbar"><i id="pf"></i></div><p id="prem">${t("prep")}</p>`);
+    let p = 0;
+    instTimer = setInterval(() => {
+      p += (0.3 + Math.random()) * (p > 90 ? 0.5 : 1);
+      if (p >= 100){ clearInterval(instTimer); $("#pf").style.width = "100%"; setTimeout(finish, 400); return; }
+      $("#pf").style.width = p + "%";
+      const m = Math.ceil((100 - p) / 100 * 14);
+      $("#prem").textContent = p < 3 ? t("prep") : m <= 1 ? t("lessMin") : fmt("remain", m);
+    }, 150);
+  }
+  if (n === "done"){
+    st.innerHTML = `<div class="check">✓</div><h2>${t("doneH")}</h2><p>${fmt("doneT", "<b>" + esc(diskName) + "</b>")}</p><ol class="steps"><li>${fmt("step1", "<code>" + esc(diskFile()) + "</code>")}</li><li>${t("step2")}</li><li>${t("step3")}</li><li>${t("step4")}</li></ol>`;
+    add(t("dlAgain"), download, true);
+  }
+}
+function finish(){
+  const dir = () => ({type:"dir", children:{}});
+  diskJSON = JSON.stringify({
+    format:"macOS Web Edition Disk", version:1, name:diskName, osVersion:"13.0 Ventura",
+    installed:true, setupComplete:false, createdAt:new Date().toISOString(),
+    nvram:{lang:{code:LOC, dir:DIR, name:lang}}, users:[],
+    fs:{type:"dir", children:{Users:dir(), Applications:dir(), System:dir()}}
+  }, null, 2);
+  download(); step("done");
+}
+function download(){
+  if (diskURL) URL.revokeObjectURL(diskURL);
+  diskURL = URL.createObjectURL(new Blob([diskJSON], {type:"application/json"}));
+  const a = document.createElement("a"); a.href = diskURL; a.download = diskFile();
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- POWER ---------- */
+function restart(){ closeAll(); boot(); }
+function shutDown(){ closeAll(); show("off"); }
+function closeAll(){ $("#dlgHost").innerHTML = ""; resetInstall(); $("#utils").classList.remove("min"); }
+$("#off").onclick = boot;
+
+/* ---------- MENU BAR ---------- */
+const topWin = () => [...document.querySelectorAll(".dlg")].pop() || $("#utils");
+const ed = c => () => document.execCommand(c);
+const msg = (title, icon, heading, text) => dialog({title, icon, heading, text, buttons:[{label:t("ok"), primary:true}]});
+const menus = () => [
+  {apple:true, items:[
+    [t("aboutMac"), () => msg(t("aboutMac"), "apple", "macOS Ventura", t("aboutMacT"))],
+    ["-"], [t("startup"), null],
+    ["-"], [t("restart"), restart], [t("shutdown"), shutDown]
+  ]},
+  {name:t("mRecovery"), bold:true, items:[
+    [t("aboutRec"), () => msg(t("aboutRec"), "ventura", "macOS Recovery", t("aboutRecT"))],
+    ["-"], [t("hide"), () => $("#utils").classList.add("min")],
+    [t("showRec"), () => $("#utils").classList.remove("min")],
+    ["-"], [t("quit"), restart, "⌘Q"]
+  ]},
+  {name:t("mFile"), items:[
+    [t("close"), () => { const w = topWin(); w.id === "utils" ? w.classList.add("min") : w.remove(); }, "⌘W"],
+    [t("shot"), () => $("#flash").animate([{opacity:.9},{opacity:0}],{duration:350}), "⇧⌘3"]
+  ]},
+  {name:t("mEdit"), items:[
+    [t("undo"), ed("undo"), "⌘Z"], [t("redo"), ed("redo"), "⇧⌘Z"], ["-"],
+    [t("cut"), ed("cut"), "⌘X"], [t("copy"), ed("copy"), "⌘C"], [t("paste"), ed("paste"), "⌘V"],
+    ["-"], [t("selAll"), ed("selectAll"), "⌘A"]
+  ]},
+  {name:t("mUtil"), items:[
+    [t("secUtil"), null],
+    ["-"], [t("safari"), openSafari], [t("disk"), openDisk],
+    ["-"], [t("share"), null], [t("install"), openInstall]
+  ]},
+  {name:t("mWin"), items:[
+    [t("min"), () => topWin().classList.add("min"), "⌘M"],
+    [t("zoom"), () => { const w = topWin(); w.style.width = w.style.width === "92vw" ? "" : "92vw"; }],
+    ["-"], [t("front"), () => document.querySelectorAll(".win").forEach(w => w.classList.remove("min"))]
+  ]}
+];
+const KB = '<div class="sp"></div><div class="m kb"><svg width="19" height="13" viewBox="0 0 19 13"><rect width="19" height="13" rx="3" fill="#fff"/><g fill="#222"><rect x="3" y="3" width="2" height="2"/><rect x="6.5" y="3" width="2" height="2"/><rect x="10" y="3" width="2" height="2"/><rect x="13.5" y="3" width="2" height="2"/><rect x="3" y="6.5" width="2" height="2"/><rect x="6.5" y="6.5" width="2" height="2"/><rect x="10" y="6.5" width="2" height="2"/><rect x="13.5" y="6.5" width="2" height="2"/><rect x="5" y="10" width="9" height="1.5"/></g></svg></div>';
+const bar = $("#menubar");
+function closeMenus(){ document.querySelectorAll(".m.open").forEach(x => x.classList.remove("open")); }
+function buildMenu(){
+  bar.innerHTML = "";
+  menus().forEach(m => {
+    const el = document.createElement("div"); el.className = "m" + (m.bold ? " b" : "");
+    if (m.apple) el.appendChild(img("apple","apple")); else el.append(m.name);
+    const d = document.createElement("div"); d.className = "drop";
+    m.items.forEach(([label, fn, key]) => {
+      const r = document.createElement("div");
+      if (label === "-") r.className = "sep";
+      else {
+        if (!fn) r.className = "dis";
+        const a = document.createElement("span"), k = document.createElement("kbd");
+        a.textContent = label; k.textContent = key || ""; r.append(a, k);
+        r.onclick = e => { e.stopPropagation(); if (!fn) return; closeMenus(); fn(); };
+      }
+      d.appendChild(r);
+    });
+    el.appendChild(d);
+    el.onclick = () => { const was = el.classList.contains("open"); closeMenus(); if (!was) el.classList.add("open"); };
+    el.onmouseenter = () => { if (document.querySelector(".m.open")){ closeMenus(); el.classList.add("open"); } };
+    bar.appendChild(el);
+  });
+  bar.insertAdjacentHTML("beforeend", KB);
+}
+document.addEventListener("click", e => { if (!e.target.closest("#menubar")) closeMenus(); });
+document.querySelectorAll(".win").forEach(w => w.addEventListener("pointerdown", () => { document.querySelectorAll(".win").forEach(x => x.classList.remove("focus")); w.classList.add("focus"); }));
+
+let start = 0;
+try { const c = JSON.parse(localStorage.getItem("macos_nvram_lang")); if (c){ const i = LANGS.indexOf(c.name); start = i >= 0 ? i : Math.max(0, LANGS.findIndex(n => CODE[n] === c.code)); } } catch(e){}
+rows[start].click();
+boot();
+</script>
+</body>
+</html>
